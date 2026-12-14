@@ -8,13 +8,13 @@
 - 일반 후보 24개 기록, 대표 물질명 14종의 위치는 원본에서 복사합니다. 제한/미분류 기록의 위치, 상세 규격, 잔량, 입고일과 비고는 배포용 MD에 넣지 않습니다. 원본 엑셀은 학교에서 별도로 관리합니다.
 - 외부 모델에는 353개 행 ID의 범위와 일반 후보의 이름만 전달합니다. 제한/미분류의 상세 이름과 위치는 모델 문맥에서 제외합니다. 학생이 명시한 시료명은 로컬 MD에서 검색할 수 있지만, 제한 시약 위치는 제공하지 않습니다.
 - 추천은 저위험 관찰·비교 주제와 원리 중심입니다. 안전성 인증, 실험 수행 보장, 실제 잔량 확인은 아닙니다. 실제 사용은 학교의 승인 및 안전 조건을 확인해야 합니다.
-- 실제 학교 자료로 운영할 경우 GitHub 저장소와 Streamlit 앱을 비공개로 유지하고, 학교 승인 범위에서만 접속을 허용합니다. Groq 이용 조건에 적합한 환경에서 운영합니다.
+- 실제 학교 자료로 운영할 경우 GitHub 저장소와 Streamlit 앱을 비공개로 유지하고, 학교 승인 범위에서만 접속을 허용합니다. Claude 이용 조건에 적합한 환경에서 운영합니다.
 
 ## 2. 파일 구조
 
 ```text
 LAB MATE AI.py          # Streamlit 화면
-agent.py                # 하네스 로딩, Groq 요청, 검증, 재시도
+agent.py                # 하네스 로딩, Claude 요청, 검증, 재시도
 openui_view.py          # 검증된 결과를 OpenUI Lang 카드로 변환
 inventory.py            # 엑셀 변환 및 MD 로더, 검색
 verify_live.py          # 실제 API 자동 검증
@@ -43,7 +43,7 @@ tests/
 5. 기존 앱의 Settings → Secrets에서 새로 발급받은 유효한 API 키를 최상위 TOML 항목으로 유지합니다.
 
 ```toml
-GROQ_API_KEY = "본인의_새로운_API_키"
+ANTHROPIC_API_KEY = "본인의_새로운_API_키"
 ```
 
 API 키를 GitHub, 소스 코드, 채팅, 캡처 화면에 공개하지 않습니다. 과거에 노출된 키는 폐기하세요.
@@ -54,7 +54,7 @@ API 키를 GitHub, 소스 코드, 채팅, 캡처 화면에 공개하지 않습�
 
 ```powershell
 python -m pip install -r requirements.txt
-$env:GROQ_API_KEY = (Read-Host -MaskInput "Groq API Key").Trim()
+$env:ANTHROPIC_API_KEY = (Read-Host -MaskInput "Claude API Key").Trim()
 python -m streamlit run "LAB MATE AI.py" --server.address 127.0.0.1 --server.port 8516
 ```
 
@@ -90,4 +90,4 @@ python verify_live.py
 
 ## 7. 검증의 한계
 
-이 패키지의 로컬 자동 테스트는 실제 MD와 모의 Groq 응답/HTTP를 이용합니다. 실제 Groq API 키가 없는 제작 환경에서 원격 모델 응답이나 Streamlit 브라우저 렌더링은 확인하지 못했습니다. 동일 모델을 별도 검증 호출로 이용하고 Python ID 검사로 위험과 오류를 줄이지만, 모든 필수 물질의 완전성 및 과학적 정확성을 수학적으로 보장하지는 않습니다. 실제 API 테스트를 통과한 후에도 결과를 검토해야 합니다.
+이 패키지의 로컬 자동 테스트는 실제 MD와 모의 Claude 응답/HTTP를 이용합니다. 실제 Claude API 키가 없는 제작 환경에서 원격 모델 응답이나 Streamlit 브라우저 렌더링은 확인하지 못했습니다. 동일 모델을 별도 검증 호출로 이용하고 Python ID 검사로 위험과 오류를 줄이지만, 모든 필수 물질의 완전성 및 과학적 정확성을 수학적으로 보장하지는 않습니다. 실제 API 테스트를 통과한 후에도 결과를 검토해야 합니다.

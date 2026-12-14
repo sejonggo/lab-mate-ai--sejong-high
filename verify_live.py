@@ -1,4 +1,4 @@
-"""Run real Groq requests using YOUR server's configured API key. No fake passes."""
+"""Run real Claude requests using YOUR server's configured API key. No fake passes."""
 import re
 from inventory import MD, parse_md
 from agent import lab_answer, free_answer, APIError, FormatError

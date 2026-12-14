@@ -1,18 +1,20 @@
 import streamlit as st
 from inventory import MD, parse_md, digest, search
-from agent import lab_answer, free_answer, api_call, APIError, FormatError, MODEL, FILES
+from agent import lab_answer, free_answer, api_call, APIError, FormatError, model_name, FILES
 import os,re
 from openui_view import programs,html_document
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title='LabMate AI V16 · OpenUI',page_icon='🧪',layout='wide')
-st.title('🧪 LabMate AI V16 · OpenUI')
+st.set_page_config(page_title='LabMate AI V16 · Claude · OpenUI',page_icon='🧪',layout='wide')
+st.title('🧪 LabMate AI V16 · Claude · OpenUI')
 st.caption('Markdown 지식 · 에이전트 하네스 · 재고 근거 검증')
 # Cloud root-level TOML secrets are exposed as env vars; explicit fallback.
-if not os.getenv('GROQ_API_KEY'):
-    try:
-        if st.secrets.get('GROQ_API_KEY'): os.environ['GROQ_API_KEY']=str(st.secrets['GROQ_API_KEY']).strip()
-    except Exception: pass
+for secret_name in ('ANTHROPIC_API_KEY','CLAUDE_MODEL'):
+    if not os.getenv(secret_name):
+        try:
+            if st.secrets.get(secret_name): os.environ[secret_name]=str(st.secrets[secret_name]).strip()
+        except Exception: pass
+st.sidebar.caption('Claude API · '+model_name())
 try:
     text=MD.read_text(encoding='utf-8');rows=parse_md(text)
 except Exception:

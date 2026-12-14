@@ -4,8 +4,11 @@ import json, os, re
 import requests
 from inventory import BASE, MD, norm, parse_md, digest, model_evidence, question_matches, source, search
 
-MODEL='openai/gpt-oss-20b'
-URL='https://api.groq.com/openai/v1/chat/completions'
+MODEL='claude-haiku-5-5'
+URL='https://api.anthropic.com/v1/messages'
+
+def model_name():
+    return os.getenv('CLAUDE_MODEL','').strip() or MODEL
 FILES=['AGENTS.md','harness/system_prompt.md','harness/retrieval_rules.md','harness/experiment_rules.md','harness/response_rules.md','harness/safety_rules.md','harness/selection_rules.md']
 
 def obj(properties): return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
@@ -19,26 +22,29 @@ class APIError(Exception): pass
 class FormatError(Exception): pass
 
 def key():
-    value=os.getenv('GROQ_API_KEY','').strip()
-    if not value: raise APIError('GROQ_API_KEY가 설정되지 않았습니다. 온라인 앱은 Settings → Secrets를 확인하세요.')
+    value=os.getenv('ANTHROPIC_API_KEY','').strip()
+    if not value: raise APIError('ANTHROPIC_API_KEY가 설정되지 않았습니다. 온라인 앱은 Settings → Secrets를 확인하세요.')
     return value
 
 def api_call(messages, schema=None, tokens=2400):
-    payload={'model':MODEL,'messages':messages,'temperature':0.2,'max_completion_tokens':tokens,'reasoning_effort':'low','include_reasoning':False,'stream':False}
-    if schema is not None: payload['response_format']={'type':'json_schema','json_schema':{'name':'labmate_response','strict':True,'schema':schema}}
+    system='\n\n'.join(str(m['content']) for m in messages if m['role']=='system')
+    turns=[m for m in messages if m['role'] in ('user','assistant')]
+    payload={'model':model_name(),'messages':turns,'max_tokens':max(1024,tokens*2),'stream':False}
+    if system: payload['system']=system
+    if schema is not None: payload['output_config']={'format':{'type':'json_schema','schema':schema}}
     try:
-        r=requests.post(URL,headers={'Authorization':'Bearer '+key(),'Content-Type':'application/json'},json=payload,timeout=(10,75))
+        r=requests.post(URL,headers={'Authorization':'Bearer '+key(),'anthropic-version':'2026-10-21','Content-Type':'application/json'},json=payload,timeout=(10,120))
         if r.status_code!=200:
-            msg={400:'API 요청 형식 또는 모델 설정 오류',401:'API 키 인증 실패',403:'API 접근 권한 오류',429:'API 요청/토큰 한도 초과',404:'모델 또는 API 주소 오류'}.get(r.status_code,'Groq 서버 오류')
+            msg={400:'API 요청 형식 또는 결제 설정 오류',401:'API 키 인증 실패',402:'API 크레딧/결제 확인 필요',403:'API 접근 권한 오류',429:'API 요청/토큰 한도 초과',404:'모델 또는 API 주소 오류'}.get(r.status_code,'Claude 서버 오류')
             raise APIError(f'{msg} (HTTP {r.status_code})')
-        choice=r.json()['choices'][0]
-        if choice.get('finish_reason')!='stop': raise FormatError('AI 답변이 완료되지 않았습니다.')
-        text=choice['message'].get('content') or ''
+        data=r.json()
+        if data.get('stop_reason')!='end_turn': raise FormatError('AI 답변이 완료되지 않았거나 제한되었습니다.')
+        text=''.join(b.get('text','') for b in data['content'] if b.get('type')=='text')
         if not text.strip(): raise FormatError('빈 AI 응답입니다.')
         return json.loads(text) if schema is not None else text
-    except requests.Timeout as e: raise APIError('Groq 응답 시간 초과') from e
-    except requests.RequestException as e: raise APIError('Groq 네트워크 연결 실패') from e
-    except (ValueError,KeyError,IndexError,TypeError) as e: raise FormatError('AI 응답 형식 오류') from e
+    except requests.Timeout as e: raise APIError('Claude 응답 시간 초과') from e
+    except requests.RequestException as e: raise APIError('Claude 네트워크 연결 실패') from e
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError) as e: raise FormatError('AI 응답 형식 오류') from e
 
 def harness(base=BASE):
     return '\n\n'.join(f'## 파일: {name}\n'+(Path(base)/name).read_text(encoding='utf-8') for name in FILES)
