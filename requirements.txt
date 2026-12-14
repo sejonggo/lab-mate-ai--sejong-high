@@ -1,5 +1,3 @@
-streamlit
-openpyxl
-requests
-groq
-pandas
+streamlit>=1.40,<2
+requests>=2.32,<3
+openpyxl>=3.1,<4

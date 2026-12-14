@@ -1,0 +1,118 @@
+import streamlit as st
+from inventory import MD, parse_md, digest, search
+from agent import lab_answer, free_answer, api_call, APIError, FormatError, MODEL, FILES
+import os,re
+from openui_view import programs,html_document
+import streamlit.components.v1 as components
+
+st.set_page_config(page_title='LabMate AI V16 · OpenUI',page_icon='🧪',layout='wide')
+st.title('🧪 LabMate AI V16 · OpenUI')
+st.caption('Markdown 지식 · 에이전트 하네스 · 재고 근거 검증')
+# Cloud root-level TOML secrets are exposed as env vars; explicit fallback.
+if not os.getenv('GROQ_API_KEY'):
+    try:
+        if st.secrets.get('GROQ_API_KEY'): os.environ['GROQ_API_KEY']=str(st.secrets['GROQ_API_KEY']).strip()
+    except Exception: pass
+try:
+    text=MD.read_text(encoding='utf-8');rows=parse_md(text)
+except Exception:
+    st.error('knowledge/inventory.md가 없거나 형식이 잘못되었습니다. 전체 배포 파일을 확인해 주세요.');st.stop()
+rev=digest(text)
+if st.session_state.get('rev')!=rev:
+    st.session_state['rev']=rev;st.session_state['free']=[];st.session_state['lab']=[]
+page=st.sidebar.radio('메뉴',['홈','시료 검색','AI 실험 도우미','맞춤 실험 탐색'],index=2)
+st.sidebar.caption(f'MD 재고 {len(rows)}건 · 버전 {rev}')
+if page=='홈':
+    a,b=st.columns(2);a.metric('원본 등록 기록',len(rows));b.metric('일반 추천 후보 물질명',len({r.identity for r in rows if r.eligible}))
+    st.write('재고 등록은 실제 잔량이나 실험 가능성을 의미하지 않습니다. 제한·미분류 시약의 상세 정보는 공개하지 않습니다.')
+    st.caption('지식 파일: knowledge/inventory.md / 원본 전체 목록 시트')
+elif page=='시료 검색':
+    q=st.text_input('국문명 또는 영문명으로 검색')
+    if q.strip():
+        found=search(rows,q);st.write(f'{len(found)}건')
+        st.dataframe([{'국문명':r.ko,'영문명':r.en,'구분':'일반 후보' if r.eligible else '제한/미분류','위치':r.location or '비공개/미기록','근거':r.id if r.eligible else '등록 기록'} for r in found],hide_index=True)
+    else: st.info('시료 이름을 입력하면 등록 여부를 검색합니다.')
+elif page=='맞춤 실험 탐색':
+    st.header('보유 시료 기반 탐구 탐색')
+    st.caption('일반 추천 허용 시료만 선택할 수 있으며, 등록과 실제 잔량은 다릅니다.')
+    way=st.radio('탐색 방식',['시료 → 탐구','실험 → 시료','관심 분야 → 탐구'],horizontal=True)
+    names=sorted({r.identity for r in rows if r.eligible})
+    chosen=st.multiselect('사용할 등록 시료',names,key='v16_selected') if way=='시료 → 탐구' else []
+    strict=st.checkbox('선택한 시료만 사용',value=True) if way=='시료 → 탐구' else False
+    require_all=st.checkbox('모든 선택 시료를 각 후보에 포함',value=True) if way=='시료 → 탐구' else False
+    field=st.selectbox('관심 분야',['전체','화학','생명과학','물리학','뇌과학','융합과학'])
+    query=st.text_area('탐구 조건 또는 원하는 실험',placeholder='예: 고체의 외관과 물성 차이 비교',max_chars=1000)
+    n=st.slider('추천 개수 상한',1,5,3)
+    use_ui=st.checkbox('OpenUI 카드 렌더링 (외부 CDN 사용)',value=False,help='외부 라이브러리 로딩이 승인된 환경에서만 사용하세요. 미선택 시 일반 텍스트로 표시합니다.')
+    scope=(rev,way,tuple(chosen),strict,require_all,field,n)
+    if st.session_state.get('v16_scope')!=scope:
+        st.session_state['v16_scope']=scope; st.session_state['v16_history']=[];st.session_state.pop('v16_result',None)
+    if st.button('탐색 대화 초기화'):
+        st.session_state['v16_history']=[];st.session_state.pop('v16_result',None)
+    guided_history=st.session_state['v16_history']
+    if guided_history: st.caption('이전 질문을 유지하면서 같은 시료 조건으로 추가 질문할 수 있어요.')
+    if st.button('AI 맞춤 탐구 탐색',type='primary',disabled=(way=='시료 → 탐구' and not chosen) or (way=='실험 → 시료' and not query.strip())):
+        st.session_state.pop('v16_result',None)
+        try:
+            with st.spinner('MD 조회 및 실험 후보 검증 중...'):
+                q=f'{way} 방식의 안전한 관찰·비교 탐구 추천. 관심 분야: {field}. 조건: {query.strip()}'
+                answer,trace=lab_answer(q,history=guided_history,md_text=text,limit=n,selected_names=chosen,strict=strict,guided=True,field=field,require_all=require_all,way=way)
+            guided_history.extend([{'role':'user','content':q},{'role':'assistant','content':answer,'trace':trace}])
+            st.session_state['v16_result']=(answer,trace,scope)
+        except (APIError,FormatError) as e: st.error(str(e))
+    result=st.session_state.get('v16_result')
+    if result and result[2]==scope:
+        answer,trace,_=result
+        if use_ui and trace.get('cards'):
+            for code,card in zip(programs(trace),trace.get('cards',[])):
+                fallback=card['title']+'\n'+card['explanation']+'\n검증된 등록 시료: '+', '.join(r['name'] for r in card['materials'])
+                components.html(html_document(code,fallback),height=260,scrolling=True)
+        st.markdown(answer)
+        with st.expander('검증 근거 및 선택 조건'):
+            st.json({k:trace[k] for k in ('md_rows','md_digest','calls','attempts','accepted_ids','selection')})
+else:
+    mode=st.sidebar.radio('AI 대화 모드',['자유 대화','과학실 실험 지원'],index=1)
+    hist=st.session_state['lab' if mode=='과학실 실험 지원' else 'free']
+    if st.sidebar.button('새 대화 시작'): hist.clear();st.rerun()
+    if st.sidebar.button('AI 연결 확인'):
+        try:
+            answer=api_call([{'role':'user','content':'한국어로 연결 정상이라고 짧게 답해 줘.'}],None,256);st.sidebar.success(answer)
+        except (APIError,FormatError) as e: st.sidebar.error(str(e))
+    if st.sidebar.button('MD 기반 실제 AI 테스트'):
+        from verify_live import run_live
+        with st.spinner('실제 API와 MD 검색을 검증하고 있습니다...'):
+            st.session_state['live_results']=run_live()
+    if st.session_state.get('live_results'):
+        with st.expander('실제 AI 테스트 결과',expanded=True):
+            rr=st.session_state['live_results'];st.write(f"{sum(r['결과']=='통과' for r in rr)}/{len(rr)} 통과")
+            st.dataframe([{k:v for k,v in r.items() if k!='답변'} for r in rr],hide_index=True)
+            for r in rr:
+                st.markdown('**'+r['검사']+'**');st.markdown(r['답변'])
+    if mode=='과학실 실험 지원':
+        st.caption('MD 전체 기록을 로컬 검색하고 일반 시료의 근거만 외부 모델에 전달합니다. 위치는 실제 MD에서 직접 읽습니다.')
+    for turn in hist:
+        with st.chat_message(turn['role']):
+            st.markdown(turn['content'])
+            if turn.get('trace'):
+                with st.expander('재고 근거 검증 정보'):
+                    tr=turn['trace'];st.write(f"MD {tr['md_rows']}건 / 버전 {tr['md_digest']} / API 호출 {tr['calls']}회 / 처리 {tr['route']}")
+                    st.write('검증된 일반 시료 ID:',', '.join(tr['accepted_ids']) or '없음')
+                    if tr['route']=='model': st.caption('하네스: '+', '.join(tr['harness_files']))
+    q=st.chat_input('과학실 재고, 탐구 주제 또는 개념을 질문하세요' if mode=='과학실 실험 지원' else '무엇이든 질문해 보세요',max_chars=1500)
+    if q and q.strip():
+        with st.chat_message('user'):st.write(q)
+        with st.chat_message('assistant'):
+            try:
+                with st.spinner('답변 생성 중...'):
+                    if mode=='과학실 실험 지원':
+                        m=re.search(r'(\d+)\s*(?:개|가지|종)',q);limit=min(8,max(1,int(m.group(1)))) if m else 5
+                        answer,trace=lab_answer(q,hist,text,limit=limit)
+                    else: answer=free_answer(q,hist);trace=None
+                st.markdown(answer)
+                if trace:
+                    with st.expander('재고 근거 검증 정보'):
+                        st.write(f"MD {trace['md_rows']}건 / 버전 {trace['md_digest']} / API 호출 {trace['calls']}회 / 처리 {trace['route']}")
+                        st.write('검증된 일반 시료 ID:',', '.join(trace['accepted_ids']) or '없음')
+                hist.extend([{'role':'user','content':q},{'role':'assistant','content':answer,'trace':trace}])
+            except (APIError,FormatError) as e:st.error(str(e))
+            except (ValueError,FileNotFoundError) as e:st.error('지식 파일 또는 응답 형식을 확인해 주세요. '+str(e))
