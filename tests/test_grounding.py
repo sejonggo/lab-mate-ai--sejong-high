@@ -34,7 +34,7 @@ class Grounding(unittest.TestCase):
         data=model_evidence(ROWS)
         self.assertEqual(set(re.findall(r'\bR\d{4}\b',data)),set(BY))
         for r in ROWS:
-            if not r.eligible:self.assertFalse(r.location)
+            if not r.show_location:self.assertFalse(r.location)
     def test_03_location_korean(self):
         a,t=lab_answer('알긴산나트륨은 어디에 있어?',call=no_api)
         self.assertIn('2-2',a);self.assertIn('175행',a);self.assertEqual(t['calls'],0)
@@ -110,19 +110,23 @@ class Grounding(unittest.TestCase):
     def test_21_http_request_schema(self):
         class Resp:
             status_code=200
-            def json(self):return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps(response('concept',answer='검증'))}}]}
-        with patch.dict('os.environ',{'GROQ_API_KEY':'test-not-a-real-key'}),patch('agent.requests.post',return_value=Resp()) as post:
-            result=api_call([{'role':'user','content':'테스트'}],SCHEMA)
+            def json(self):return {'stop_reason':'end_turn','content':[{'type':'thinking','thinking':'not output'},{'type':'text','text':json.dumps(response('concept',answer='검증'))}]}
+        with patch.dict('os.environ',{'ANTHROPIC_API_KEY':'test-not-a-real-key','CLAUDE_MODEL':'claude-haiku-5-5'}),patch('agent.requests.post',return_value=Resp()) as post:
+            result=api_call([{'role':'system','content':'하네스'},{'role':'user','content':'테스트'}],SCHEMA)
             self.assertEqual(result['answer'],'검증')
-            body=post.call_args.kwargs['json'];self.assertTrue(body['response_format']['json_schema']['strict'])
-            self.assertEqual(body['model'],'openai/gpt-oss-20b')
+            body=post.call_args.kwargs['json'];self.assertEqual(body['output_config']['format'],{'type':'json_schema','schema':SCHEMA})
+            self.assertEqual(body['system'],'하네스');self.assertEqual(body['messages'],[{'role':'user','content':'테스트'}])
+            self.assertEqual(post.call_args.args[0],'https://api.anthropic.com/v1/messages')
+            self.assertEqual(post.call_args.kwargs['headers']['Authorization'],'Bearer test-not-a-real-key')
+            self.assertNotIn('temperature',body)
+            self.assertEqual(body['model'],'claude-haiku-5-5')
     def test_22_unlisted_consumable_retry(self):
         f=Fake(response(experiments=[exp(explanation='물에 대한 용해도 비교 탐구야.')]),response(experiments=[exp()]),audit((0,True)))
         a,t=lab_answer('물성 비교 탐구 추천',call=f);self.assertEqual(t['attempts'],2);self.assertNotIn('용해도',a);self.assertIn('필수 재료',f.requests[1][0][-1]['content'])
     def test_23_restricted_practical_question(self):
         a,t=lab_answer('질산 납으로 실험 방법을 추천해 줘',call=no_api);self.assertIn('범위 밖',a);self.assertEqual(t['calls'],0)
     def test_24_no_key(self):
-        with patch.dict('os.environ',{'GROQ_API_KEY':''}):
+        with patch.dict('os.environ',{'ANTHROPIC_API_KEY':''}):
             with self.assertRaises(APIError):api_call([{'role':'user','content':'테스트'}])
 
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -14,7 +14,9 @@ def programs(trace):
         materials=c.get('materials',[])
         if not materials or any(r.get('id') not in accepted for r in materials): continue
         names=', '.join(dict.fromkeys(r['name'] for r in materials))
-        out.append('root = Card([TextContent('+literal(c['title'])+'), TextContent('+literal(c['explanation'])+'), TextContent('+literal('검증된 등록 시료: '+names)+')])')
+        fields=[c['title'],c.get('status','등록 시료 조건 충족 후보'),c['explanation'],'등록 시료: '+names]
+        if c.get('unconfirmed_water'): fields.append('미확인 준비물: '+', '.join(c['unconfirmed_water']))
+        out.append('root = Card(['+', '.join('TextContent('+literal(x)+')' for x in fields)+'])')
     return out
 
 def html_document(program, fallback):

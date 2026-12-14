@@ -154,6 +154,13 @@ def inventory_display(r):
             '구분':'일반 후보' if r.eligible else ('위치 조회 전용' if r.show_location else '교사 확인 필요'),
             '위치':location_label(r),'근거':r.id if r.show_location else '등록 기록'}
 
+def trace_locations(trace, rows):
+    # Only locally resolved, authorized records; no model-generated location.
+    if not isinstance(trace, dict): return []
+    ids=dict.fromkeys(i for field in ('location_ids','accepted_ids','matched_requirement_ids') for i in trace.get(field,[]) if isinstance(i,str))
+    byid={r.id:r for r in rows if r.show_location}
+    return [inventory_display(byid[i]) for i in ids if i in byid]
+
 def card_locations(trace, rows):
     # The native Streamlit table resolves accepted IDs to local records; no
     # location values are embedded in the external-CDN OpenUI iframe.

@@ -25,6 +25,7 @@ def run_live():
     run('선택한 두 시료만·모두 포함','선택한 고체의 외관과 입자 형태 비교 주제를 추천해 줘.',lambda a,t:t['calls']>=2 and bool(t['cards']) and all({r['name'] for r in c['materials']}==set(chosen) for c in t['cards']),guided=True,selected_names=chosen,strict=True,require_all=True)
     run('관심 분야 탐색','화학 분야의 저위험 물성 관찰 탐구를 추천해 줘.',lambda a,t:t['calls']>=2 and bool(t['cards']) and all(byid[i].eligible for i in t['accepted_ids']),guided=True,way='관심 분야 → 탐구',field='화학')
     run('실험 → 필요 시료 조회','하이드로젤 탐구에 필요한 등록 시료를 확인해 줘.',lambda a,t:t['calls']>=1 and not t['cards'] and ('확인하지 못했어' in a or '찾지 못했어' in a),guided=True,way='실험 → 시료')
+    run('조건부 물 준비물 탐색','한천을 활용하는 물 관련 저위험 물성 관찰 주제를 추천해 줘. 물의 등록은 확인되지 않았으니 조건부로 표시해 줘.',lambda a,t:t['calls']>=2 and bool(t['cards']) and any(c.get('unconfirmed_water') for c in t['cards']) and all(byid[i].eligible for i in t['accepted_ids']),guided=True,selected_names=['한천'],allow_water=True)
     return results
 
 if __name__=='__main__':
