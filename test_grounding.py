@@ -34,7 +34,7 @@ class Grounding(unittest.TestCase):
         data=model_evidence(ROWS)
         self.assertEqual(set(re.findall(r'\bR\d{4}\b',data)),set(BY))
         for r in ROWS:
-            if not r.eligible:self.assertFalse(r.location)
+            if not r.show_location:self.assertFalse(r.location)
     def test_03_location_korean(self):
         a,t=lab_answer('알긴산나트륨은 어디에 있어?',call=no_api)
         self.assertIn('2-2',a);self.assertIn('175행',a);self.assertEqual(t['calls'],0)

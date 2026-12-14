@@ -30,6 +30,21 @@ GROUPS = {
 def norm(x): return re.sub(r'\s+','',unicodedata.normalize('NFKC',str(x)).casefold())
 ALIASES={norm(a): k for k,v in GROUPS.items() for a in v}
 
+# Location visibility is separate from recommendation eligibility. Exact
+# source-name pairs only; no substring rules and no user-editable flag.
+LOCATION_ONLY_PAIRS = frozenset((norm(ko), norm(en)) for ko,en in (
+    ('알루미늄판','aluminium plate'), ('알루미늄 조각','aluminum plate'),
+    ('구리 조각','copper plate'), ('구리판','copper plate'),
+    ('철 조각','iron plate'), ('대리석','marble'),
+    ('아가로스(전기영동용 한천)','ultraspec-agarose'),
+    ('','methyl cellulose solution 3%'), ('녹말 수용액 1%',''),
+    ('활성과립효모','yeast granule, activity'),
+    ('아스코르브산','ascorbic acid, 99.5%'),
+))
+
+def location_allowed(ko, en, eligible):
+    return eligible or (norm(ko), norm(en)) in LOCATION_ONLY_PAIRS
+
 def cell(x):
     return str(x if x is not None else '').strip().replace('|','｜').replace('\n',' ').replace('\r',' ')
 
@@ -42,6 +57,8 @@ class Record:
     eligible: bool
     location: str
     row: int
+    @property
+    def show_location(self): return location_allowed(self.ko,self.en,self.eligible)
     @property
     def name(self): return self.ko or self.en
     @property
@@ -58,7 +75,7 @@ def from_values(values):
         identities={ALIASES[k] for k in keys if k in ALIASES}
         eligible=bool(keys) and len(identities)==1 and all(k in ALIASES for k in keys)
         identity=next(iter(identities)) if eligible else (ko or en)
-        result.append(Record(f'R{row:04d}',ko,en,identity,eligible,loc if eligible else '',row))
+        result.append(Record(f'R{row:04d}',ko,en,identity,eligible,loc if location_allowed(ko,en,eligible) else '',row))
     return result
 
 def excel_records(path):
@@ -71,9 +88,9 @@ def excel_records(path):
     finally: wb.close()
 
 def markdown(rows):
-    out=['# 과학실 재고 지식 문서', '', f'원본: 화학물질 재고 목록.xlsx / 전체 목록 / 총 {len(rows)}건. 각 행은 등록 기록이며 실제 잔량은 미확인.', '위험·미분류 시약의 상세 정보는 비공개 처리. 일반 후보도 실제 사용 조건 확인 필요.', '', '| ID | 국문명 | 영문명 | 검색용 대표명 | 구분 | 위치 | 원본 행 |','|---|---|---|---|---|---|---|']
+    out=['# 과학실 재고 지식 문서', '', f'원본: 화학물질 재고 목록.xlsx / 전체 목록 / 총 {len(rows)}건. 각 행은 등록 기록이며 실제 잔량은 미확인.', '일반 추천 여부와 위치 공개 범위는 별도 정책으로 관리. 위치 조회 전용 기록은 추천 후보가 아님. 제한 기록 위치는 제외.', '', '| ID | 국문명 | 영문명 | 검색용 대표명 | 구분 | 위치 | 원본 행 |','|---|---|---|---|---|---|---|']
     for r in rows:
-        out.append('| '+' | '.join([r.id,r.ko,r.en,r.identity,'일반 후보' if r.eligible else '제한/미분류',r.location or '비공개/미기록',str(r.row)])+' |')
+        out.append('| '+' | '.join([r.id,r.ko,r.en,r.identity,'일반 후보' if r.eligible else '제한/미분류',location_label(r),str(r.row)])+' |')
     return '\n'.join(out)+'\n'
 
 def parse_md(text):
@@ -88,7 +105,7 @@ def parse_md(text):
         # Revalidate identity against the policy rather than trusting an edited MD flag.
         keys=[norm(x) for x in (ko,en) if x and not x.isdecimal()]
         eligible=flag=='일반 후보' and bool(keys) and all(ALIASES.get(k)==identity for k in keys)
-        rows.append(Record(ident,ko,en,identity,eligible,loc if eligible and loc!='비공개/미기록' else '',int(row)))
+        rows.append(Record(ident,ko,en,identity,eligible,loc if location_allowed(ko,en,eligible) and loc not in ('비공개/미기록','위치 미기록','교사 확인 필요') else '',int(row)))
     if not rows: raise ValueError('MD에 등록 기록이 없습니다.')
     expected=re.search(r'총 (\d+)건',text)
     if not expected or int(expected.group(1))!=len(rows): raise ValueError('MD 레코드 수 불일치')
@@ -128,10 +145,28 @@ def question_matches(rows,q):
     # Keep specific names, but not substring hits inside a longer chemical name.
     return list(dict.fromkeys(r for r,k in matched if not any(k!=other and k in other for _,other in matched)))
 
+def location_label(r):
+    if not r.show_location: return '교사 확인 필요'
+    return r.location or '위치 미기록'
+
+def inventory_display(r):
+    return {'국문명':r.ko,'영문명':r.en,
+            '구분':'일반 후보' if r.eligible else ('위치 조회 전용' if r.show_location else '교사 확인 필요'),
+            '위치':location_label(r),'근거':r.id if r.show_location else '등록 기록'}
+
+def card_locations(trace, rows):
+    # The native Streamlit table resolves accepted IDs to local records; no
+    # location values are embedded in the external-CDN OpenUI iframe.
+    accepted=set(trace.get('accepted_ids',[]))
+    byid={r.id:r for r in rows if r.eligible}
+    ids=dict.fromkeys(m.get('id') for c in trace.get('cards',[]) for m in c.get('materials',[]) if isinstance(m,dict) and isinstance(m.get('id'),str))
+    return [inventory_display(byid[i]) for i in ids if i in accepted and i in byid]
+
 def source(r):
     name=r.name.replace('`','')
     loc=r.location or '위치 미기록'
-    if not r.eligible: return f'- {name} — 등록 기록 있음 (상세 정보 비공개)'
+    if not r.show_location: return f'- {name} — 등록 기록 있음 (위치 비공개, 교사 확인 필요)'
+    if not r.eligible: return f'- **{name}** — 위치: {loc} · [{r.id}, 엑셀 {r.row}행] (위치 조회 전용, 실험 추천 제외)'
     return f'- **{name}** — 위치: {loc} · [{r.id}, 엑셀 {r.row}행]'
 
 if __name__=='__main__':

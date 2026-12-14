@@ -1,5 +1,5 @@
 import streamlit as st
-from inventory import MD, parse_md, digest, search
+from inventory import MD, parse_md, digest, search, inventory_display, card_locations
 from agent import lab_answer, free_answer, api_call, APIError, FormatError, model_name, FILES
 import os,re
 from openui_view import programs,html_document
@@ -26,13 +26,13 @@ page=st.sidebar.radio('메뉴',['홈','시료 검색','AI 실험 도우미','맞
 st.sidebar.caption(f'MD 재고 {len(rows)}건 · 버전 {rev}')
 if page=='홈':
     a,b=st.columns(2);a.metric('원본 등록 기록',len(rows));b.metric('일반 추천 후보 물질명',len({r.identity for r in rows if r.eligible}))
-    st.write('재고 등록은 실제 잔량이나 실험 가능성을 의미하지 않습니다. 제한·미분류 시약의 상세 정보는 공개하지 않습니다.')
+    st.write('재고 등록은 실제 잔량이나 실험 가능성을 의미하지 않습니다. 일반 시료와 위치 조회 전용 항목은 원본 위치를 표시합니다. 나머지 위치는 교사에게 확인하세요.')
     st.caption('지식 파일: knowledge/inventory.md / 원본 전체 목록 시트')
 elif page=='시료 검색':
     q=st.text_input('국문명 또는 영문명으로 검색')
     if q.strip():
         found=search(rows,q);st.write(f'{len(found)}건')
-        st.dataframe([{'국문명':r.ko,'영문명':r.en,'구분':'일반 후보' if r.eligible else '제한/미분류','위치':r.location or '비공개/미기록','근거':r.id if r.eligible else '등록 기록'} for r in found],hide_index=True)
+        st.dataframe([inventory_display(r) for r in found],hide_index=True)
     else: st.info('시료 이름을 입력하면 등록 여부를 검색합니다.')
 elif page=='맞춤 실험 탐색':
     st.header('보유 시료 기반 탐구 탐색')
@@ -40,6 +40,9 @@ elif page=='맞춤 실험 탐색':
     way=st.radio('탐색 방식',['시료 → 탐구','실험 → 시료','관심 분야 → 탐구'],horizontal=True)
     names=sorted({r.identity for r in rows if r.eligible})
     chosen=st.multiselect('사용할 등록 시료',names,key='v16_selected') if way=='시료 → 탐구' else []
+    if chosen:
+        st.caption('선택한 시료의 원본 엑셀 위치')
+        st.dataframe([inventory_display(r) for r in rows if r.eligible and r.identity in chosen],hide_index=True)
     strict=st.checkbox('선택한 시료만 사용',value=True) if way=='시료 → 탐구' else False
     require_all=st.checkbox('모든 선택 시료를 각 후보에 포함',value=True) if way=='시료 → 탐구' else False
     field=st.selectbox('관심 분야',['전체','화학','생명과학','물리학','뇌과학','융합과학'])
@@ -69,6 +72,10 @@ elif page=='맞춤 실험 탐색':
             for code,card in zip(programs(trace),trace.get('cards',[])):
                 fallback=card['title']+'\n'+card['explanation']+'\n검증된 등록 시료: '+', '.join(r['name'] for r in card['materials'])
                 components.html(html_document(code,fallback),height=260,scrolling=True)
+        location_table=card_locations(trace,rows)
+        if location_table:
+            st.caption('추천 시료의 원본 엑셀 위치 (OpenUI 외부 렌더러에는 전송하지 않음)')
+            st.dataframe(location_table,hide_index=True)
         st.markdown(answer)
         with st.expander('검증 근거 및 선택 조건'):
             st.json({k:trace[k] for k in ('md_rows','md_digest','calls','attempts','accepted_ids','selection')})
